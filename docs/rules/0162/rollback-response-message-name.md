@@ -11,13 +11,17 @@ redirect_from:
 # Rollback methods: Response message
 
 This rule enforces that all `Rollback` RPCs have a response message of the
-resource, as mandated in [AIP-162][].
+resource revision, as mandated in [AIP-162][].
 
 ## Details
 
 This rule looks at any method beginning with `Rollback`, and complains
-if the name of the corresponding output message does not match the name of the
-RPC with the prefix `Rollback` removed.
+if the name of the corresponding output message is not the name of the RPC with
+the prefix `Rollback` removed and the suffix `Revision` added (for example,
+`BookRevision` for `RollbackBook`).
+
+The resource itself (for example, `Book`) is also accepted, because earlier
+versions of AIP-162 asked for it.
 
 ## Examples
 
@@ -25,10 +29,10 @@ RPC with the prefix `Rollback` removed.
 
 ```proto
 // Incorrect.
-// Should return `Book`.
+// Should return `BookRevision`.
 rpc RollbackBook(RollbackBookRequest) returns (RollbackBookResponse) {
   option (google.api.http) = {
-    post: "/v1/{name=publishers/*/books/*}:rollback"
+    post: "/v1/{name=publishers/*/books/*/revisions/*}:rollback"
     body: "*"
   };
 }
@@ -38,9 +42,9 @@ rpc RollbackBook(RollbackBookRequest) returns (RollbackBookResponse) {
 
 ```proto
 // Correct.
-rpc RollbackBook(RollbackBookRequest) returns (Book) {
+rpc RollbackBook(RollbackBookRequest) returns (BookRevision) {
   option (google.api.http) = {
-    post: "/v1/{name=publishers/*/books/*}:rollback"
+    post: "/v1/{name=publishers/*/books/*/revisions/*}:rollback"
     body: "*"
   };
 }
