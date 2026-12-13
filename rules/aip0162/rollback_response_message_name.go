@@ -28,8 +28,10 @@ var rollbackResponseMessageName = &lint.MethodRule{
 	OnlyIf: utils.IsRollbackRevisionMethod,
 	LintMethod: func(m protoreflect.MethodDescriptor) []lint.Problem {
 		// Rule check: Establish that for methods such as `RollbackBook`, the response
-		// message is `Book`.
-		want, ok := utils.ExtractRevisionResource(m)
+		// message is `BookRevision`. The resource itself (`Book`) is still allowed,
+		// since that is what AIP-162 asked for before resource revisions became a
+		// nested collection.
+		resource, ok := utils.ExtractRevisionResource(m)
 		if !ok {
 			return nil
 		}
@@ -37,6 +39,7 @@ var rollbackResponseMessageName = &lint.MethodRule{
 		if response == nil {
 			return nil
 		}
+		want := resource + "Revision"
 		got := string(response.Name())
 		loc := locations.MethodResponseType(m)
 		suggestion := want
@@ -47,7 +50,7 @@ var rollbackResponseMessageName = &lint.MethodRule{
 		}
 
 		// Return a problem if we did not get the expected return name.
-		if got != want {
+		if got != want && got != resource {
 			return []lint.Problem{{
 				Message: fmt.Sprintf(
 					"Rollback RPCs should have response message type %q, not %q.",

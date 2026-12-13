@@ -27,8 +27,9 @@ func TestRollbackResponseMessageName(t *testing.T) {
 		ResponseType string
 		problems     testutils.Problems
 	}{
-		{"Valid", "RollbackBook", "Book", nil},
-		{"Invalid", "RollbackBook", "RollbackBookResponse", testutils.Problems{{Suggestion: "Book"}}},
+		{"Valid", "RollbackBook", "BookRevision", nil},
+		{"ValidResource", "RollbackBook", "Book", nil},
+		{"Invalid", "RollbackBook", "RollbackBookResponse", testutils.Problems{{Suggestion: "BookRevision"}}},
 		{"Irrelevant", "AcquireBook", "PurgeBooksResponse", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -54,8 +55,9 @@ func TestRollbackOperationResponse(t *testing.T) {
 		ResponseType string
 		problems     testutils.Problems
 	}{
-		{"Valid", "RollbackBook", "Book", nil},
-		{"Invalid", "RollbackBook", "RollbackBookResponse", testutils.Problems{{Message: "Book"}}},
+		{"Valid", "RollbackBook", "BookRevision", nil},
+		{"ValidResource", "RollbackBook", "Book", nil},
+		{"Invalid", "RollbackBook", "RollbackBookResponse", testutils.Problems{{Message: "BookRevision"}}},
 		{"Irrelevant", "AcquireBook", "PurgeBooksResponse", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
