@@ -150,11 +150,13 @@ func (c *cli) lint(rules lint.RuleRegistry, configs lint.Configs) error {
 	}
 
 	var fileDescriptors []protoreflect.FileDescriptor
+	var importPaths []string
 	var err error
 	if c.SkipCompilationFlag {
 		fileDescriptors, err = c.getDescriptorsFromDescriptorSet()
 	} else {
-		fileDescriptors, err = c.getDescriptorsFromSource()
+		importPaths = resolveImports(c.ProtoImportPaths)
+		fileDescriptors, err = c.getDescriptorsFromSource(importPaths)
 	}
 	if err != nil {
 		return err
@@ -183,6 +185,16 @@ func (c *cli) lint(rules lint.RuleRegistry, configs lint.Configs) error {
 	// YAML format is the default.
 	marshal := getOutputFormatFunc(c.FormatType)
 
+	// GitHub annotations need actual filenames, whereas the other formats
+	// keep the import-relative names from the descriptors.
+	if strings.EqualFold(c.FormatType, "github") && len(importPaths) > 0 {
+		for i := range results {
+			if len(results[i].Problems) > 0 {
+				results[i].FilePath = githubAnnotationPath(results[i].FilePath, importPaths)
+			}
+		}
+	}
+
 	// Print the results.
 	b, err := marshal(results)
 	if err != nil {
@@ -199,6 +211,24 @@ func (c *cli) lint(rules lint.RuleRegistry, configs lint.Configs) error {
 	}
 
 	return nil
+}
+
+func githubAnnotationPath(name string, importPaths []string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	for _, root := range importPaths {
+		path := filepath.Join(root, name)
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || root == "." {
+			return name
+		}
+		return filepath.ToSlash(path)
+	}
+	return name
 }
 
 func (c *cli) getDescriptorsFromDescriptorSet() ([]protoreflect.FileDescriptor, error) {
@@ -231,7 +261,7 @@ func (c *cli) getDescriptorsFromDescriptorSet() ([]protoreflect.FileDescriptor, 
 	return fileDescriptors, nil
 }
 
-func (c *cli) getDescriptorsFromSource() ([]protoreflect.FileDescriptor, error) {
+func (c *cli) getDescriptorsFromSource(importPaths []string) ([]protoreflect.FileDescriptor, error) {
 	// Create resolver for descriptor sets.
 	descResolver, err := loadFileDescriptorsAsResolver(c.ProtoDescPath...)
 	if err != nil {
@@ -239,9 +269,8 @@ func (c *cli) getDescriptorsFromSource() ([]protoreflect.FileDescriptor, error) 
 	}
 
 	// Create resolver for source files.
-	imports := resolveImports(c.ProtoImportPaths)
 	sourceResolver := &protocompile.SourceResolver{
-		ImportPaths: imports,
+		ImportPaths: importPaths,
 	}
 
 	// This combines resolvers, prioritizing the source resolver and falling
