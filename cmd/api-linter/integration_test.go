@@ -379,6 +379,95 @@ func TestImportFromAnotherRoot(t *testing.T) {
 	}
 }
 
+func TestGitHubAnnotationsResolveSourcePaths(t *testing.T) {
+	const protoName = "package/v1/some_file.proto"
+	const source = `syntax = "proto3"; package example.v1; message Item { string badName = 1; }`
+
+	tests := []struct {
+		name   string
+		format string
+		roots  []string
+		cwd    bool
+		input  string
+		want   string
+	}{
+		{name: "nested file", format: "github", roots: []string{"proto"}, input: protoName, want: "proto/" + protoName},
+		{name: "multiple roots", format: "GitHub", roots: []string{"missing", "other", "proto"}, input: protoName, want: "other/" + protoName},
+		{name: "cwd takes precedence", format: "github", roots: []string{"proto"}, cwd: true, input: protoName, want: protoName},
+		{name: "explicit path", format: "github", roots: []string{"proto"}, input: "proto/" + protoName, want: "proto/" + protoName},
+		{name: "json unchanged", format: "json", roots: []string{"proto"}, input: protoName, want: protoName},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			paths := []string{filepath.Join("proto", protoName), filepath.Join("other", protoName)}
+			if tt.cwd {
+				paths = append(paths, protoName)
+			}
+			for _, path := range paths {
+				if err := writeFile(path, source); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			args := []string{"--disable-rule=all", "--enable-rule=core::0140::lower-snake", "--output-format=" + tt.format, "-o", "output"}
+			for _, root := range tt.roots {
+				args = append(args, "--proto-path", root)
+			}
+			if err := runCLI(append(args, tt.input)); err != nil {
+				t.Fatal(err)
+			}
+			out, err := os.ReadFile("output")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.format == "json" {
+				want := fmt.Sprintf(`"file_path":%q`, tt.want)
+				if !strings.Contains(string(out), want) {
+					t.Errorf("JSON output = %s, want filename %s", out, want)
+				}
+				return
+			}
+			want := "::error file=" + tt.want + ","
+			if !strings.HasPrefix(string(out), want) {
+				t.Errorf("annotation = %s, want prefix %q", out, want)
+			}
+		})
+	}
+}
+
+func TestGitHubAnnotationsKeepDescriptorOnlyPaths(t *testing.T) {
+	const protoName = "internal/testdata/source_location.proto"
+	descriptorSet, err := filepath.Abs("internal/testdata/source_location.protoset")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, skipCompilation := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skip compilation = %t", skipCompilation), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			args := []string{"--disable-rule=all", "--enable-rule=core::0140::lower-snake", "--output-format=github", "-o", "output", "--descriptor-set-in", descriptorSet}
+			if skipCompilation {
+				// A file at an import root is irrelevant when the CLI uses only a descriptor set.
+				if err := writeFile(filepath.Join("proto", protoName), ""); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "--skip-compilation", "--proto-path", "proto")
+			}
+			if err := runCLI(append(args, protoName)); err != nil {
+				t.Fatal(err)
+			}
+			out, err := os.ReadFile("output")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "::error file=" + protoName + ","
+			if !strings.HasPrefix(string(out), want) {
+				t.Errorf("annotation = %s, want prefix %q", out, want)
+			}
+		})
+	}
+}
+
 func TestExitStatusForLintFailure(t *testing.T) {
 	type testCase struct{ testName, rule, proto string }
 	failCase := testCase{
