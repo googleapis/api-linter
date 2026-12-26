@@ -26,7 +26,7 @@ var (
 	listMethodRegexp     = regexp.MustCompile("^List(?:[A-Z]|$)")
 	updateMethodRegexp   = regexp.MustCompile("^Update(?:[A-Z]|$)")
 	deleteMethodRegexp   = regexp.MustCompile("^Delete(?:[A-Z]|$)")
-	standardMethodRegexp = regexp.MustCompile("^(Batch(Get|Create|Update|Delete))|(Get|Create|Update|Delete|List)(?:[A-Z]|$)")
+	standardMethodRegexp = regexp.MustCompile("^(?:Batch(?:Get|Create|Update|Delete)|Get|Create|Update|Delete|List)(?:[A-Z]|$)")
 
 	// AIP-162 Resource revision methods
 	listRevisionsMethodRegexp        = regexp.MustCompile(`^List(?:[A-Za-z0-9]+)Revisions$`)

@@ -362,6 +362,12 @@ func TestIsStandardMethod(t *testing.T) {
 		{"InvalidTranslate", `
 			rpc TranslateText(Book) returns (Book) {};
 		`, false},
+		{"InvalidStandardVerbNotFirst", `
+			rpc BulkCreateBooks(Book) returns (Book) {};
+		`, false},
+		{"InvalidBatchStandardVerbNotWholeWord", `
+			rpc BatchGetawayBooks(Book) returns (Book) {};
+		`, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			file := testutils.ParseProto3Tmpl(t, `
