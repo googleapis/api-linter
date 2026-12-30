@@ -52,6 +52,13 @@ released binary `/google/bin/releases/api-linter/api-linter`.
 api-linter proto_file1 proto_file2 ...
 ```
 
+You can pass source directories alongside individual files. The linter walks each
+directory recursively and collects regular `.proto` files. When paths overlap,
+it uses the first name for each file, including names resolved through `-I`.
+For example, `api-linter proto/root.proto proto/` checks `proto/root.proto`
+first, followed by the other files under `proto/`. With `--skip-compilation`,
+provide file names from the descriptor set as before.
+
 To see the help message, run `api-linter -h`
 
 ```text

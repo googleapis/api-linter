@@ -213,6 +213,45 @@ func TestBuildErrors(t *testing.T) {
 	}
 }
 
+func TestDirectoryInputs(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for _, path := range []string{"proto/root.proto", "proto/v1/b.proto", "proto/v1/a.proto", "external/dependency.proto"} {
+		if err := writeFile(path, `syntax = "proto3";`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeFile("proto/v1/README", "not a proto"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Files can also appear in overlapping directories or under an import root.
+	c := newCli([]string{
+		"-I", "external",
+		"proto/v1/b.proto", "proto/", filepath.Join(root, "proto", "v1"),
+		"dependency.proto", "external",
+	})
+	files, err := c.getDescriptorsFromSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range files {
+		got = append(got, filepath.ToSlash(f.Path()))
+	}
+	want := []string{"proto/v1/b.proto", "proto/root.proto", "proto/v1/a.proto", "dependency.proto"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("lint inputs mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestEmptyDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := runCLI([]string{"."}); err == nil || !strings.Contains(err.Error(), "no file to lint") {
+		t.Errorf("runCLI() error = %v, want no file to lint", err)
+	}
+}
+
 func TestMultipleFilesFromParentDir(t *testing.T) {
 	// This test addresses a previously found bug:
 	// https://github.com/googleapis/api-linter/v2/issues/1465
