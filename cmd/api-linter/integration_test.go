@@ -15,6 +15,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -210,6 +211,99 @@ func TestBuildErrors(t *testing.T) {
 	}
 	if diff := cmp.Diff(expected, actualLines); diff != "" {
 		t.Fatalf("unexpected errors: diff (-want +got):\n%s", diff)
+	}
+}
+
+func TestDirectoryInputs(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for _, path := range []string{"proto/root.proto", "proto/v1/b.proto", "proto/v1/a.proto", "external/dependency.proto"} {
+		if err := writeFile(path, `syntax = "proto3";`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeFile("proto/v1/README", "not a proto"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Files can also appear in overlapping directories or under an import root.
+	err := runCLI([]string{
+		"-I", "external", "--disable-rule=all", "--output-format=json", "-o", "results.json",
+		"proto/v1/b.proto", "proto/", filepath.Join(root, "proto", "v1"),
+		"dependency.proto", "external",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("results.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []struct {
+		FilePath string `json:"file_path"`
+	}
+	if err := json.Unmarshal(data, &results); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, result := range results {
+		got = append(got, filepath.ToSlash(result.FilePath))
+	}
+	want := []string{"proto/v1/b.proto", "proto/root.proto", "proto/v1/a.proto", "dependency.proto"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("lint inputs mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestDirectorySymlink(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := writeFile("proto/v1/a.proto", `syntax = "proto3";`); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("proto", "alias"); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	if err := os.Symlink(".", "proto/loop"); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join("v1", "a.proto")
+	alias := filepath.Join("alias", file)
+	for _, tc := range []struct {
+		paths, imports []string
+		want           string
+	}{
+		{[]string{"alias", "proto"}, []string{"."}, alias},
+		{[]string{alias, "alias"}, []string{"."}, alias},
+		{[]string{file, "v1"}, []string{".", "alias"}, file},
+		{[]string{"v1", file}, []string{".", "alias"}, file},
+	} {
+		got, err := expandProtoFiles(tc.paths, tc.imports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff([]string{tc.want}, got); diff != "" {
+			t.Errorf("inputs %v, imports %v (-want +got):\n%s", tc.paths, tc.imports, diff)
+		}
+	}
+}
+
+func TestMissingAbsoluteInput(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	if err := writeFile("other/v1/a.proto", `syntax = "proto3";`); err != nil {
+		t.Fatal(err)
+	}
+	// The import root can supply a relative name, but not a missing absolute one.
+	_, err := expandProtoFiles([]string{filepath.Join(root, "v1")}, []string{".", "other"})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing absolute directory: got %v, want os.ErrNotExist", err)
+	}
+}
+
+func TestEmptyDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := runCLI([]string{"."}); err == nil || !strings.Contains(err.Error(), "no file to lint") {
+		t.Errorf("runCLI() error = %v, want no file to lint", err)
 	}
 }
 
