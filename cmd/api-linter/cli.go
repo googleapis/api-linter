@@ -231,75 +231,6 @@ func (c *cli) getDescriptorsFromDescriptorSet() ([]protoreflect.FileDescriptor, 
 	return fileDescriptors, nil
 }
 
-// expandProtoFiles walks source directories in lexical order. When arguments
-// overlap, keep the first name supplied for each source file.
-func expandProtoFiles(paths, imports []string) ([]string, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, err
-	}
-	var files []string
-	seen := map[string]bool{}
-	add := func(name, source string) {
-		if !filepath.IsAbs(source) {
-			source = filepath.Join(cwd, source)
-		}
-		if !seen[source] {
-			seen[source] = true
-			files = append(files, name)
-		}
-	}
-	for _, name := range paths {
-		if name == "" {
-			return nil, fmt.Errorf("empty input path")
-		}
-		// The compiler joins input names to its import roots, starting at ".".
-		if filepath.IsAbs(name) {
-			name, err = filepath.Rel(cwd, name)
-			if err != nil {
-				return nil, err
-			}
-		}
-
-		// Follow the source resolver's search order. Leave unresolved names
-		// to the compiler, which can also find files in a descriptor set.
-		root := "."
-		var info os.FileInfo
-		for _, dir := range imports {
-			info, err = os.Lstat(filepath.Join(dir, name))
-			if !errors.Is(err, os.ErrNotExist) {
-				root = dir
-				break
-			}
-		}
-		source := filepath.Join(root, name)
-		if info == nil || !info.IsDir() {
-			add(name, source)
-			continue
-		}
-		err = filepath.WalkDir(source, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.Type().IsRegular() && filepath.Ext(path) == ".proto" {
-				rel, err := filepath.Rel(root, path)
-				if err != nil {
-					return err
-				}
-				add(rel, path)
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no file to lint")
-	}
-	return files, nil
-}
-
 func (c *cli) getDescriptorsFromSource() ([]protoreflect.FileDescriptor, error) {
 	// Create resolver for descriptor sets.
 	descResolver, err := loadFileDescriptorsAsResolver(c.ProtoDescPath...)
@@ -341,7 +272,7 @@ func (c *cli) getDescriptorsFromSource() ([]protoreflect.FileDescriptor, error) 
 		Reporter:       rep,
 	}
 
-	inputs, err := expandProtoFiles(c.ProtoFiles, imports)
+	inputs, err := expandProtoFiles(c.ProtoFiles, sourceResolver.ImportPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -382,6 +313,90 @@ func (c *cli) getDescriptorsFromSource() ([]protoreflect.FileDescriptor, error) 
 		fileDescriptors = append(fileDescriptors, f)
 	}
 	return fileDescriptors, nil
+}
+
+// expandProtoFiles walks source directories in lexical order. When arguments
+// overlap, keep the first name supplied for each source file.
+func expandProtoFiles(paths, imports []string) ([]string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	seen := map[string]bool{}
+	add := func(name, source string) {
+		if !filepath.IsAbs(source) {
+			source = filepath.Join(cwd, source)
+		}
+		if !seen[source] {
+			seen[source] = true
+			files = append(files, name)
+		}
+	}
+	for _, name := range paths {
+		if name == "" {
+			return nil, fmt.Errorf("empty input path")
+		}
+		// An absolute input names a specific path. A missing absolute file
+		// must not fall back to a similarly named input on the import path.
+		source := name
+		var info os.FileInfo
+		if filepath.IsAbs(name) {
+			info, err = os.Stat(source)
+			if err != nil {
+				return nil, err
+			}
+			name, err = filepath.Rel(cwd, source)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			// Use the same search order as the compiler. Leave unresolved
+			// names to the compiler for descriptor lookup.
+			for _, dir := range imports {
+				source = filepath.Join(dir, name)
+				info, err = os.Stat(source)
+				if !errors.Is(err, os.ErrNotExist) {
+					break
+				}
+			}
+		}
+		if info == nil {
+			add(name, name)
+			continue
+		}
+		// Resolve explicit files and directories alike so a file listed
+		// through a link and through its directory is only linted once.
+		// WalkDir still skips links encountered below a directory.
+		resolved, err := filepath.EvalSymlinks(source)
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			add(name, resolved)
+			continue
+		}
+		err = filepath.WalkDir(resolved, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.Type().IsRegular() && filepath.Ext(path) == ".proto" {
+				rel, err := filepath.Rel(resolved, path)
+				if err != nil {
+					return err
+				}
+				add(filepath.Join(name, rel), path)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no file to lint")
+	}
+	return files, nil
 }
 
 func anyProblems(results []lint.Response) bool {
