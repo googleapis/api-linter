@@ -21,6 +21,10 @@ described in [AIP-123][].
 This rule scans messages with a `google.api.resource` annotation, and validates
 that each `pattern` alternated between collection and identifiers.
 
+**Note:** Adjacent static collection segments are allowed when the preceding
+prefix matches a singleton resource declared in the same file or its imports,
+as permitted by [AIP-156][].
+
 ## Examples
 
 **Incorrect** code for this rule:
@@ -70,4 +74,5 @@ If you need to violate this rule for an entire file, place the comment at the
 top of the file.
 
 [aip-123]: http://aip.dev/123
+[aip-156]: https://aip.dev/156
 [aip.dev/not-precedent]: https://aip.dev/not-precedent
