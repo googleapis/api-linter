@@ -96,8 +96,9 @@ func collectSingletonPatterns(m protoreflect.MessageDescriptor, resourceType str
 			add(rd.GetType(), rd.GetPattern())
 		}
 		for _, msg := range lint.GetAllMessages(fd) {
-			rd := utils.GetResource(msg)
-			add(rd.GetType(), rd.GetPattern())
+			if rd := utils.GetResource(msg); rd != nil {
+				add(rd.GetType(), rd.GetPattern())
+			}
 		}
 	}
 	return patterns
